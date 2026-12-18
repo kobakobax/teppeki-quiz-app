@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>鉄壁クイズアプリ</title>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+
+    <!-- ファビコン・ホーム画面用アイコンを直接参照 -->
+    <link rel="icon" type="image/png" sizes="180x180" href="./assets/icon-180.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="./assets/icon-180.png">
+
+    <style>
+      :root {
+        --bg-color: #ece8e1;
+        --btn-color: #ffffff;
+        --text-color: #444444;
+      }
+
+      body {
+        font-family: 'Noto Sans JP', sans-serif;
+        background: var(--bg-color);
+        color: var(--text-color);
+        padding: 20px;
+        text-align: center;
+        transition: background 0.3s, color 0.3s;
+        position: relative;
+      }
+
+      h2, h3 { color: var(--text-color); }
+
+      button {
+        font-size: 18px;
+        padding: 12px 20px;
+        margin: 8px;
+        border-radius: 12px;
+        border: none;
+        background: var(--btn-color);
+        box-shadow: 0 2px 5px rgba(0,0,0,0.15);
+        cursor: pointer;
+        transition: 0.2s;
+      }
+
+      button:hover { background: #f0f0f0; }
+
+      input {
+        padding: 10px;
+        font-size: 18px;
+        border-radius: 8px;
+        border: 1px solid #ccc;
+        margin: 5px;
+      }
+
+      .error { border: 2px solid red !important; }
+      #screen { margin-top: 20px; }
+      #errorMsg { color: red; font-weight: bold; }
+
+      .layout-pc button { width: auto; }
+
+      .layout-mobile {
+        padding-left: 5px;
+        padding-right: 5px;
+        --scale: 2.00;
+      }
+      .layout-mobile h2 { font-size: calc(24px * var(--scale)); margin: 10px 0 20px; }
+      .layout-mobile h3 { font-size: calc(20px * var(--scale)); }
+      .layout-mobile p { font-size: calc(17px * var(--scale)); line-height: 1.6; }
+      .layout-mobile button {
+        width: 90%;
+        font-size: calc(14px * var(--scale));
+        padding: calc(12px * var(--scale));
+        display: block;
+        margin: 15px auto;
+      }
+      .layout-mobile input {
+        width: 90%;
+        font-size: calc(18px * var(--scale));
+        padding: calc(11px * var(--scale));
+        display: block;
+        margin: 20px auto;
+      }
+      .layout-mobile #screen { margin-bottom: 250px; }
+      #backToTopArea { margin-top: 40px; margin-bottom: 40px; }
+    </style>
+  </head>
+
+  <body class="layout-mobile">
+    <h2>鉄壁英単語クイズ</h2>
+
+    <div id="screen">
+      <h3>問題形式を選択</h3>
+      <button onclick="selectMode('CHOICE_EN_JP')">英語 → 日本語（4択）</button>
+      <button onclick="selectMode('CHOICE_JP_EN')">日本語 → 英語（4択）</button>
+      <button onclick="selectMode('WRITTEN_JP_EN')">日本語 → 英語（記述式）</button>
+    </div>
+
+    <div id="backToTopArea">
+      <button onclick="showModeSelect()">⬅ 最初に戻る</button>
+    </div>
+    <div style="margin-top:40px;">
+      <button onclick="setLayout('mobile')">📱 スマホ用</button>
+      <button onclick="setLayout('pc')">💻 PC・タブレット用</button>
+    </div>
+    <h5>GitHub Pages移行版（音声・アイコン直接参照）</h5>
+
+    <!-- 単語データを先に読み込む -->
+    <script src="./words.js"></script>
+    <script>
+      const SECTIONS = {
+        1: [1, 25], 2: [26, 47], 3: [48, 86], 4: [87, 132], 5: [133, 159],
+        6: [160, 191], 7: [192, 247], 8: [248, 294], 9: [295, 332], 10: [333, 379],
+        11: [380, 409], 12: [410, 435], 13: [436, 491], 14: [492, 520], 15: [521, 574],
+        16: [575, 604], 17: [605, 638], 18: [639, 674], 19: [675, 717], 20: [718, 770],
+        21: [771, 809], 22: [810, 861], 23: [862, 905], 24: [906, 951], 25: [952, 999],
+        26: [1000, 1041], 27: [1042, 1085], 28: [1086, 1138], 29: [1139, 1191], 30: [1192, 1237],
+        31: [1238, 1281], 32: [1282, 1346], 33: [1347, 1382], 34: [1383, 1421], 35: [1422, 1470],
+        36: [1471, 1510], 37: [1511, 1555], 38: [1556, 1602], 39: [1603, 1652], 40: [1653, 1721],
+        41: [1722, 1779], 42: [1780, 1851], 43: [1852, 1899], 44: [1900, 1933], 45: [1934, 1972],
+        46: [1973, 2007], 47: [2008, 2047], 48: [2048, 2084], 49: [2085, 2128], 50: [2129, 2176]
+      };
+
+      // 音声ファイルを直接読み込み（preload でキャッシュ）
+      let isSoundOn = false;
+      const sounds = {
+        decision: new Audio("./assets/decision.mp3"),
+        correct: new Audio("./assets/correct.mp3"),
+        incorrect: new Audio("./assets/incorrect.mp3")
+      };
+      Object.values(sounds).forEach(audio => {
+        audio.preload = "auto";
+      });
+
+      function setSoundMode(enabled) {
+        isSoundOn = enabled;
+        const msg = document.getElementById("soundStatusMsg");
+        if (msg) {
+          msg.textContent = enabled ? "🎵 音ありモードに設定されました" : "🔇 音なしモードに設定されました";
+        }
+        if (enabled) playAudio("decision");
+      }
+
+      function playAudio(type) {
+        if (!isSoundOn || !sounds[type]) return;
+        try {
+          sounds[type].currentTime = 0;
+          sounds[type].play().catch(e => console.log("Audio play error:", e));
+        } catch (e) {
+          console.log("Audio error:", e);
+        }
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      // Code.gs 相当のローカル処理
+      function parseWords() {
+        return WORDS_TEXT
+          .trim()
+          .split(/\r?\n/)
+          .filter(line => line.trim() !== "")
+          .map(line => {
+            const [id, en, jp] = line.split("\t");
+            return { id: Number(id), en, jp };
+          });
+      }
+
+      const ALL_WORDS = parseWords();
+      const minID = Math.min(...ALL_WORDS.map(w => w.id));
+      const maxID = Math.max(...ALL_WORDS.map(w => w.id));
+
+      function autoLayout() {
+        const body = document.body;
+        const ua = navigator.userAgent.toLowerCase();
+        const isMobile = ua.includes("iphone") || ua.includes("android") || ua.includes("ipad") || window.innerWidth <= 900;
+        body.classList.toggle("layout-mobile", isMobile);
+        body.classList.toggle("layout-pc", !isMobile);
+      }
+
+      function setLayout(type) {
+        document.body.classList.toggle("layout-mobile", type === "mobile");
+        document.body.classList.toggle("layout-pc", type === "pc");
+      }
+
+      window.addEventListener("load", autoLayout);
+      window.addEventListener("orientationchange", autoLayout);
+      window.addEventListener("resize", autoLayout);
+
+      let modeType = null;
+      let rangeType = "word";
+      let rangeStart = 0;
+      let rangeEnd = 0;
+      let currentChoice = null;
+      let currentWritten = null;
+
+      function showModeSelect() {
+        document.onkeydown = null;
+        document.getElementById("screen").innerHTML = `
+          <h3>問題形式を選択</h3>
+          <button onclick="selectMode('CHOICE_EN_JP')">英語 → 日本語（4択）</button>
+          <button onclick="selectMode('CHOICE_JP_EN')">日本語 → 英語（4択）</button>
+          <button onclick="selectMode('WRITTEN_JP_EN')">日本語 → 英語（記述式）</button>
+        `;
+      }
+
+      function selectMode(m) {
+        modeType = m;
+        showRangeSelect();
+      }
+
+      function showRangeSelect() {
+        rangeType = "word";
+        document.getElementById("screen").innerHTML = `
+          <h3>出題範囲を指定</h3>
+          <div style="margin-bottom: 15px;">
+            <h5>※選択しない場合は自動的に音なし🔇モードになります。</h5>
+            <button onclick="setSoundMode(true)">🔊 音あり</button>
+            <button onclick="setSoundMode(false)">🔇 音なし</button>
+            <div id="soundStatusMsg" style="font-size:0.9em; color:#666; margin-top:5px;"></div>
+          </div>
+          <hr style="border:0; border-top:1px solid #ccc; margin:15px 0;">
+          <div style="margin-bottom: 15px;">
+            <button onclick="switchRangeType('word')">単語番号で指定</button>
+            <button onclick="switchRangeType('section')">セクション番号で指定</button>
+          </div>
+          <div id="wordRangeUI">
+            <input id="start" type="number" placeholder="開始番号（最小値 ${minID}）" oninput="validateRange()">
+            <input id="end" type="number" placeholder="終了番号（最大値 ${maxID}）" oninput="validateRange()">
+          </div>
+          <div id="sectionRangeUI" style="display:none;">
+            <input id="secStart" type="number" placeholder="開始セクション（#1〜#50）" min="1" max="50">
+            <input id="secEnd" type="number" placeholder="終了セクション（#1〜#50）" min="1" max="50">
+          </div>
+          <div id="errorMsg"></div>
+          <button onclick="setRange()">決定</button>
+        `;
+      }
+
+      function switchRangeType(type) {
+        rangeType = type;
+        document.getElementById("errorMsg").textContent = "";
+        document.getElementById("wordRangeUI").style.display = type === "word" ? "block" : "none";
+        document.getElementById("sectionRangeUI").style.display = type === "section" ? "block" : "none";
+      }
+
+      function validateRange() {
+        if (rangeType !== "word") return;
+        const s = document.getElementById("start");
+        const e = document.getElementById("end");
+        const err = document.getElementById("errorMsg");
+        const sErr = s.value && (Number(s.value) < minID || Number(s.value) > maxID);
+        const eErr = e.value && (Number(e.value) < minID || Number(e.value) > maxID);
+        s.classList.toggle("error", Boolean(sErr));
+        e.classList.toggle("error", Boolean(eErr));
+        err.textContent = (sErr || eErr) ? "範囲外の値が入力されています" : "";
+      }
+
+      function setRange() {
+        let startID, endID;
+        if (rangeType === "word") {
+          const s = document.getElementById("start");
+          const e = document.getElementById("end");
+          if (s.classList.contains("error") || e.classList.contains("error")) return alert("範囲外の値があります");
+          startID = Number(s.value);
+          endID = Number(e.value);
+          if (!startID || !endID || startID > endID) return alert("範囲が正しくありません");
+        } else {
+          const secS = Number(document.getElementById("secStart").value);
+          const secE = Number(document.getElementById("secEnd").value);
+          if (!secS || !secE || secS < 1 || secS > 50 || secE < 1 || secE > 50 || secS > secE) {
+            return alert("セクション範囲（1〜50）を正しく入力してください");
+          }
+          [startID] = SECTIONS[secS];
+          [, endID] = SECTIONS[secE];
+        }
+
+        const startIndex = ALL_WORDS.findIndex(w => w.id === startID);
+        const reversedIndex = [...ALL_WORDS].reverse().findIndex(w => w.id === endID);
+        const endIndex = reversedIndex === -1 ? -1 : ALL_WORDS.length - 1 - reversedIndex;
+        if (startIndex === -1 || endIndex === -1) return alert("指定した範囲の単語が存在しません");
+
+        rangeStart = startIndex;
+        rangeEnd = endIndex;
+        playAudio("decision");
+
+        if (modeType === "WRITTEN_JP_EN") loadWrittenQuestion();
+        else loadChoiceQuiz();
+      }
+
+      function getFilteredWords() {
+        return ALL_WORDS.slice(rangeStart, rangeEnd + 1);
+      }
+
+      function loadChoiceQuiz() {
+        const mode = modeType === "CHOICE_EN_JP" ? "ENtoJP" : "JPtoEN";
+        const words = getFilteredWords();
+        const correct = words[Math.floor(Math.random() * words.length)];
+        const choices = [correct];
+        while (choices.length < Math.min(4, words.length)) {
+          const w = words[Math.floor(Math.random() * words.length)];
+          if (!choices.includes(w)) choices.push(w);
+        }
+        choices.sort(() => Math.random() - 0.5);
+
+        currentChoice = {
+          id: correct.id,
+          question: mode === "ENtoJP" ? correct.en : correct.jp,
+          correct: mode === "ENtoJP" ? correct.jp : correct.en,
+          choices: choices.map(w => mode === "ENtoJP" ? w.jp : w.en)
+        };
+
+        playAudio("decision");
+        const buttonsHtml = currentChoice.choices
+          .map((c, idx) => `<button onclick="checkChoiceAnswer(${idx})">${escapeHtml(c)}</button>`)
+          .join("");
+
+        document.getElementById("screen").innerHTML = `
+          <h3>問題（No.${currentChoice.id}）：${escapeHtml(currentChoice.question)}</h3>
+          ${buttonsHtml}
+        `;
+        document.onkeydown = null;
+      }
+
+      function checkChoiceAnswer(idx) {
+        const choice = currentChoice.choices[idx];
+        const isCorrect = choice === currentChoice.correct;
+        playAudio(isCorrect ? "correct" : "incorrect");
+
+        const resultHtml = isCorrect
+          ? `<h3>⭕ 正解！</h3>`
+          : `<h3>❌ 不正解…</h3><h3>問題：<strong>${escapeHtml(currentChoice.question)}</strong></h3><h3>正解は「<strong>${escapeHtml(currentChoice.correct)}</strong>」</h3>`;
+
+        document.getElementById("screen").innerHTML = `
+          ${resultHtml}
+          <button id="nextChoiceBtn" onclick="loadChoiceQuiz()">もう一問</button>
+          <button onclick="showModeSelect()">終了</button>
+        `;
+        document.onkeydown = e => { if (e.key === "Enter") document.getElementById("nextChoiceBtn")?.click(); };
+      }
+
+      function loadWrittenQuestion() {
+        const words = getFilteredWords();
+        const correct = words[Math.floor(Math.random() * words.length)];
+        const parts = correct.en.split(" ");
+        const hints = parts.map(p => p.slice(0, Math.ceil(p.length / 10)));
+        currentWritten = { id: correct.id, questionJP: correct.jp, answerEN: correct.en, parts, hints };
+
+        playAudio("decision");
+        const inputHTML = parts.map((_, i) => `
+          <input type="text" class="answerInput" id="answer_${i}" value="${escapeHtml(hints[i])}"
+            autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+            oninput="lockPrefixMulti(${i}, currentWritten.hints[${i}])" style="margin-right:8px;">
+        `).join("");
+
+        document.getElementById("screen").innerHTML = `
+          <h3>記述式問題（No.${currentWritten.id}）</h3>
+          <p>日本語の意味：${escapeHtml(currentWritten.questionJP)}</p>
+          ${inputHTML}
+          <button id="checkWrittenBtn" onclick="checkWrittenAnswer()">答え合わせ</button>
+        `;
+        document.onkeydown = e => { if (e.key === "Enter") document.getElementById("checkWrittenBtn")?.click(); };
+
+        setTimeout(() => {
+          const first = document.getElementById("answer_0");
+          if (first) { first.focus(); first.setSelectionRange(first.value.length, first.value.length); }
+        }, 50);
+      }
+
+      function checkWrittenAnswer() {
+        const { answerEN, questionJP } = currentWritten;
+        const correctParts = answerEN.split(" ");
+        const stripSymbols = str => str.replace(/[()\[\]（）［］〜~～ .,'=＝]/g, "");
+        const isCorrect = correctParts.every((part, i) => {
+          const val = document.getElementById(`answer_${i}`)?.value.trim() ?? "";
+          return stripSymbols(val.toLowerCase()) === stripSymbols(part.toLowerCase());
+        });
+
+        if (isCorrect) {
+          playAudio("correct");
+          document.getElementById("screen").innerHTML = `
+            <h3>⭕ 正解！</h3>
+            <button id="nextWrittenBtn" onclick="loadWrittenQuestion()">もう一問</button>
+            <button onclick="showModeSelect()">終了</button>
+          `;
+          document.onkeydown = e => { if (e.key === "Enter") document.getElementById("nextWrittenBtn")?.click(); };
+        } else {
+          playAudio("incorrect");
+          document.getElementById("screen").innerHTML = `
+            <h3>❌ 不正解</h3>
+            <h3>問題：<strong>${escapeHtml(questionJP)}</strong></h3>
+            <h3>正解は「<strong>${escapeHtml(answerEN)}</strong>」</h3>
+            <h3>正しい単語を入力しよう！</h3>
+            <h5>※記号省略可</h5>
+            <input id="practiceInput" type="text" placeholder="正しい英単語を入力">
+            <div id="practiceMsg" style="color:red;"></div>
+            <button id="checkPracticeBtn" onclick="checkPractice()">確認</button>
+          `;
+          setTimeout(() => document.getElementById("practiceInput")?.focus(), 50);
+          document.onkeydown = e => { if (e.key === "Enter") document.getElementById("checkPracticeBtn")?.click(); };
+        }
+      }
+
+      function checkPractice() {
+        const input = document.getElementById("practiceInput").value.trim();
+        const msg = document.getElementById("practiceMsg");
+        const stripSymbols = str => str.replace(/[()\[\]（）［］〜~～ .,'=＝-]/g, "");
+        if (stripSymbols(input.toLowerCase()) !== stripSymbols(currentWritten.answerEN.toLowerCase())) {
+          playAudio("incorrect");
+          msg.textContent = "正しい単語を入力してください";
+          return;
+        }
+        playAudio("correct");
+        document.getElementById("screen").innerHTML = `
+          <h3>よくできました！</h3>
+          <button id="nextPracticeBtn" onclick="loadWrittenQuestion()">もう一問</button>
+          <button onclick="showModeSelect()">終了</button>
+        `;
+        document.onkeydown = e => { if (e.key === "Enter") document.getElementById("nextPracticeBtn")?.click(); };
+      }
+
+      function lockPrefixMulti(index, fixedPrefix) {
+        const input = document.getElementById(`answer_${index}`);
+        if (input && !input.value.startsWith(fixedPrefix)) {
+          input.value = fixedPrefix + input.value.slice(fixedPrefix.length);
+        }
+      }
+    </script>
+  </body>
+</html>
